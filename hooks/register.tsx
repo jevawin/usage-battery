@@ -99,10 +99,11 @@ type Saved = { fiveHour?: Limit; sevenDay?: Limit }
 async function take($: { store: { set: (key: string, value: unknown) => Promise<void> } }, u: { context: { percent?: number; tokens?: number; window: number }; rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[] }) {
   const c = u.context
   if (c?.window) {
-    tokens = c.tokens ?? tokens
+    // A reading without tokens drops the count rather than showing an old one.
+    tokens = c.tokens ?? null
     // Against the compact point once known; the full window until then.
     const limit = compactAt ?? c.window
-    context = tokens === null ? Math.round(c.percent ?? 0) : Math.round((tokens / limit) * 100)
+    context = tokens === null ? Math.round(c.percent ?? 0) : percentOf(tokens, limit)
   }
   const pick = (kind: string) => {
     const r = u.rateLimits.find(l => l.kind === kind)
@@ -128,8 +129,11 @@ async function readCompactPoint($: { session: { usage: (a?: { breakdown?: 'summa
     const b = (await $.session.usage({ breakdown: 'summary' })).context.breakdown
     if (!b) return
     compactAt = b.isAutoCompactEnabled && b.autoCompactThreshold ? b.autoCompactThreshold : b.rawMaxTokens
-    if (tokens !== null && compactAt) context = Math.round((tokens / compactAt) * 100)
+    if (tokens !== null && compactAt) context = percentOf(tokens, compactAt)
   } catch {
     // Keep the last reading.
   }
 }
+
+// Capped at 100: tokens can pass the compact point just before it fires.
+const percentOf = (n: number, of: number) => Math.min(100, Math.round((n / of) * 100))

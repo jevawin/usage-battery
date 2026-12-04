@@ -44,17 +44,15 @@ export function batterySvg(level: Level, stale = false): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"${stale ? ' opacity="0.45"' : ''} fill="none" stroke="${level.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${level.icon}</svg>`
 }
 
-// Edited by Kris: the battery measures against the point where this model
-// auto-compacts, not the model's full window.
-// The percent is of the point where this model auto-compacts; detail is the
-// tokens in context.
+// The percent is of the point where this model auto-compacts, not its full
+// window; detail is the tokens in context.
 export function contextWindow(percent: number, detail?: string): Window {
   return { long: 'Context', short: 'C', percent, detail }
 }
 
-// 112000 -> "112K", 1000000 -> "1M", 1250000 -> "1.3M".
+// 112000 -> "112K", 999600 -> "1M" (not "1000K"), 1250000 -> "1.3M".
 export function formatTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`
+  if (n >= 999_500) return `${Math.round(n / 100_000) / 10}M`
   if (n >= 1000) return `${Math.round(n / 1000)}K`
   return `${n}`
 }

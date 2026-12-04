@@ -65,7 +65,7 @@ test('the band picks the longest layout that fits', async ($, on) => {
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   // Terminal widths, worked out by hand: wide needs 77 cells, medium 70, small 55
-  // (Jamie's 71, 64, 49 plus " (14K)" after Context).
+  // (" (14K)" after Context adds 6 to each).
   const cases = [
     { columns: 77, first: 'Context (14K)', limit: 'Session (4h 50m)' },
     { columns: 76, first: 'Context (14K)', limit: 'Session (4h)' },
@@ -128,5 +128,19 @@ test('context shows tokens, and the battery measures against the compact point',
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.findAll({ type: 'Text' })).map(x => x.text)).toEqual(['Context (112K)', '24%', '∙', 'Session (4h 50m)', '6%', '∙', 'Week (2d 8h)', '87%'])
+  await ui.unmount()
+})
+
+test('context past the compact point reads 100%, not more', async ($, on) => {
+  on('session.usage', () => ({
+    value: { ...USAGE, context: { tokens: 470000, window: 1000000, percent: 47, breakdown: { autoCompactThreshold: 460000, rawMaxTokens: 500000, isAutoCompactEnabled: true } } },
+  }))
+  on('clock.now', () => ({ value: NOW }))
+  on('clock.every', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text' })).map(x => x.text).slice(0, 2)).toEqual(['Context (470K)', '100%'])
   await ui.unmount()
 })
