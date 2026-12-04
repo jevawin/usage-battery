@@ -6,7 +6,8 @@ export type Level = { minLeft: number; icon: string; text: string; color: string
 // stale: a limit saved from an earlier reading, not yet confirmed this chat.
 export type Segment = { label: string; percent: number; stale?: boolean }
 // One window to draw. Context has no reset, so no resetsAt.
-export type Window = { long: string; short: string; percent: number; resetsAt?: string; now?: number; reset?: boolean; stale?: boolean }
+// detail: Context's token count, shown in brackets like a limit's time left.
+export type Window = { long: string; short: string; percent: number; detail?: string; resetsAt?: string; now?: number; reset?: boolean; stale?: boolean }
 export type Limit = { percent: number; resetsAt?: string; stale?: boolean }
 
 // Measured: each colour is at least 3:1 (WCAG non-text) against #ffffff,
@@ -43,8 +44,17 @@ export function batterySvg(level: Level, stale = false): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"${stale ? ' opacity="0.45"' : ''} fill="none" stroke="${level.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${level.icon}</svg>`
 }
 
-export function contextWindow(percent: number): Window {
-  return { long: 'Context', short: 'C', percent }
+// The percent is of the point where this model auto-compacts, not its full
+// window; detail is the tokens in context.
+export function contextWindow(percent: number, detail?: string): Window {
+  return { long: 'Context', short: 'C', percent, detail }
+}
+
+// 112000 -> "112K", 999600 -> "1M" (not "1000K"), 1250000 -> "1.3M".
+export function formatTokens(n: number): string {
+  if (n >= 999_500) return `${Math.round(n / 100_000) / 10}M`
+  if (n >= 1000) return `${Math.round(n / 1000)}K`
+  return `${n}`
 }
 
 // Seen: a 5-hour reading of 6% with its reset already past; the next response
@@ -55,10 +65,11 @@ export function limitWindow(long: string, w: Limit, now: number): Window {
 }
 
 // Wide to narrow: "Session (4h 55m)", "Session (4h)", "S (4h)", "4h".
+const withDetail = (label: string, w: Window) => (w.detail ? `${label} (${w.detail})` : label)
 const TIERS: ((w: Window) => string)[] = [
-  w => (w.resetsAt === undefined ? w.long : `${w.long} (${w.reset ? 'reset' : timeLeft(w.resetsAt, w.now!, 2)})`),
-  w => (w.resetsAt === undefined ? w.long : `${w.long} (${w.reset ? 'reset' : timeLeft(w.resetsAt, w.now!, 1)})`),
-  w => (w.resetsAt === undefined ? w.short : `${w.short} (${w.reset ? 'reset' : timeLeft(w.resetsAt, w.now!, 1)})`),
+  w => (w.resetsAt === undefined ? withDetail(w.long, w) : `${w.long} (${w.reset ? 'reset' : timeLeft(w.resetsAt, w.now!, 2)})`),
+  w => (w.resetsAt === undefined ? withDetail(w.long, w) : `${w.long} (${w.reset ? 'reset' : timeLeft(w.resetsAt, w.now!, 1)})`),
+  w => (w.resetsAt === undefined ? withDetail(w.short, w) : `${w.short} (${w.reset ? 'reset' : timeLeft(w.resetsAt, w.now!, 1)})`),
   w => (w.resetsAt === undefined ? w.short : w.reset ? 'reset' : timeLeft(w.resetsAt, w.now!, 1)),
 ]
 

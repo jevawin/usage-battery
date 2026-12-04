@@ -14,7 +14,7 @@ const USAGE = {
 const BAND = {
   plugin: 'usage-battery',
   component: 'AbovePrompt',
-  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+  props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 10 }, view: {} },
 } as const
 
 test('the band shows all three windows on both surfaces', async ($, on) => {
@@ -64,19 +64,20 @@ test('the band picks the longest layout that fits', async ($, on) => {
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  // Terminal widths, worked out by hand: wide needs 71 cells, medium 64, small 49.
+  // Terminal widths, worked out by hand: wide needs 77 cells, medium 70, small 55
+  // (" (14K)" after Context adds 6 to each).
   const cases = [
-    { columns: 71, first: 'Context', limit: 'Session (4h 50m)' },
-    { columns: 70, first: 'Context', limit: 'Session (4h)' },
-    { columns: 64, first: 'Context', limit: 'Session (4h)' },
-    { columns: 63, first: 'C', limit: 'S (4h)' },
-    { columns: 49, first: 'C', limit: 'S (4h)' },
-    { columns: 48, first: 'C', limit: '4h' },
+    { columns: 77, first: 'Context (14K)', limit: 'Session (4h 50m)' },
+    { columns: 76, first: 'Context (14K)', limit: 'Session (4h)' },
+    { columns: 70, first: 'Context (14K)', limit: 'Session (4h)' },
+    { columns: 69, first: 'C (14K)', limit: 'S (4h)' },
+    { columns: 55, first: 'C (14K)', limit: 'S (4h)' },
+    { columns: 54, first: 'C', limit: '4h' },
     { columns: 20, first: 'C', limit: '4h' },
   ]
   for (const c of cases) {
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: c.columns } })
-    expect((await ui.find({ type: 'Text', text: new RegExp(`^${c.first}$`) }))?.text).toBe(c.first)
+    expect((await ui.find({ type: 'Text', text: new RegExp(`^${c.first.replace(/[()]/g, '\\$&')}$`) }))?.text).toBe(c.first)
     expect((await ui.find({ type: 'Text', text: new RegExp(`^${c.limit.replace(/[()]/g, '\\$&')}$`) }))?.text).toBe(c.limit)
     await ui.unmount()
   }
@@ -114,4 +115,32 @@ test('saved limits show dimmed until a fresh reading, which is saved', async ($,
     sevenDay: { percent: 87, resetsAt: '2026-10-29T20:00:00Z' },
   })
   await after.unmount()
+})
+
+test('context shows tokens, and the battery measures against the compact point', async ($, on) => {
+  on('session.usage', () => ({
+    value: { ...USAGE, context: { tokens: 112000, window: 1000000, percent: 11, breakdown: { autoCompactThreshold: 460000, rawMaxTokens: 500000, isAutoCompactEnabled: true } } },
+  }))
+  on('clock.now', () => ({ value: NOW }))
+  on('clock.every', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text' })).map(x => x.text)).toEqual(['Context (112K)', '24%', '∙', 'Session (4h 50m)', '6%', '∙', 'Week (2d 8h)', '87%'])
+  await ui.unmount()
+})
+
+test('context past the compact point reads 100%, not more', async ($, on) => {
+  on('session.usage', () => ({
+    value: { ...USAGE, context: { tokens: 470000, window: 1000000, percent: 47, breakdown: { autoCompactThreshold: 460000, rawMaxTokens: 500000, isAutoCompactEnabled: true } } },
+  }))
+  on('clock.now', () => ({ value: NOW }))
+  on('clock.every', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Text' })).map(x => x.text).slice(0, 2)).toEqual(['Context (470K)', '100%'])
+  await ui.unmount()
 })

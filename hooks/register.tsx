@@ -1,16 +1,19 @@
 // Usage Battery: context, 5-hour and 7-day usage above the prompt.
 //
-//   Context [battery] 7% ∙ Session (4h 50m) [battery] 6% ∙ Week (2d 8h) [battery] 87%
+//   Context (14K) [battery] 7% ∙ Session (4h 50m) [battery] 6% ∙ Week (2d 8h) [battery] 87%
 //
 // Each segment is [label] [battery] [percent used]; the label shortens as the
 // band narrows (battery.ts). Desktop draws Lucide icons as SVG; the terminal
 // has no Svg element, so it draws the battery from text.
 import type { Register } from 'claude-code'
 
-import { batterySvg, contextWindow, layout, levelFor, limitWindow } from './battery'
+import { batterySvg, contextWindow, formatTokens, layout, levelFor, limitWindow } from './battery'
 import type { Limit, Window } from './battery'
 
 let context: number | null = null
+// Tokens in context, and the token count where this session's model auto-compacts.
+let tokens: number | null = null
+let compactAt: number | null = null
 let fiveHour: Limit | null = null
 let sevenDay: Limit | null = null
 let ticker: { cancel: () => void } | null = null
@@ -19,6 +22,9 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     try {
+      // Compact point first: take() saves limits, and a failed save must not
+      // leave the battery measuring against the full window.
+      await readCompactPoint($)
       await take($, await $.session.usage())
     } catch {
       // No reading yet; session.measure fills it after the first turn.
@@ -38,6 +44,7 @@ export const register: Register = on => {
   })
 
   on('session.measure', async ($, e, next) => {
+    await readCompactPoint($)
     await take($, e)
     $.ui.invalidate('ui.render')
     return next(e)
@@ -48,7 +55,7 @@ export const register: Register = on => {
       return next(e)
     }
     const now = await $.clock.now()
-    const windows: Window[] = [contextWindow(context)]
+    const windows: Window[] = [contextWindow(context, tokens === null ? undefined : formatTokens(tokens))]
     if (fiveHour) windows.push(limitWindow('Session', fiveHour, now))
     if (sevenDay) windows.push(limitWindow('Week', sevenDay, now))
 
@@ -92,7 +99,11 @@ type Saved = { fiveHour?: Limit; sevenDay?: Limit }
 async function take($: { store: { set: (key: string, value: unknown) => Promise<void> } }, u: { context: { percent?: number; tokens?: number; window: number }; rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[] }) {
   const c = u.context
   if (c?.window) {
-    context = Math.round(c.percent ?? ((c.tokens ?? 0) / c.window) * 100)
+    // A reading without tokens drops the count rather than showing an old one.
+    tokens = c.tokens ?? null
+    // Against the compact point once known; the full window until then.
+    const limit = compactAt ?? c.window
+    context = tokens === null ? Math.round(c.percent ?? 0) : percentOf(tokens, limit)
   }
   const pick = (kind: string) => {
     const r = u.rateLimits.find(l => l.kind === kind)
@@ -108,3 +119,21 @@ async function take($: { store: { set: (key: string, value: unknown) => Promise<
     await $.store.set(SAVED, { fiveHour: plain(fiveHour), sevenDay: plain(sevenDay) })
   }
 }
+
+// The token count where this session's model auto-compacts (settings can set
+// a smaller window per model, e.g. Opus 500K; compaction fires a little under
+// it). Read on each measurement, so a model switch is picked up. The summary
+// breakdown is estimated locally, so it costs no API call.
+async function readCompactPoint($: { session: { usage: (a?: { breakdown?: 'summary' | 'full' }) => Promise<{ context: { breakdown?: { autoCompactThreshold?: number; rawMaxTokens: number; isAutoCompactEnabled: boolean } } }> } }) {
+  try {
+    const b = (await $.session.usage({ breakdown: 'summary' })).context.breakdown
+    if (!b) return
+    compactAt = b.isAutoCompactEnabled && b.autoCompactThreshold ? b.autoCompactThreshold : b.rawMaxTokens
+    if (tokens !== null && compactAt) context = percentOf(tokens, compactAt)
+  } catch {
+    // Keep the last reading.
+  }
+}
+
+// Capped at 100: tokens can pass the compact point just before it fires.
+const percentOf = (n: number, of: number) => Math.min(100, Math.round((n / of) * 100))
