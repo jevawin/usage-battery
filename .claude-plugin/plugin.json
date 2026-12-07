@@ -1,10 +1,22 @@
 {
   "name": "usage-battery",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One line above the prompt: context, 5-hour and 7-day usage as coloured batteries, with time left on each limit.",
   "author": {
     "name": "Jamie Evawin"
   },
   "license": "MIT",
-  "repository": "https://github.com/jevawin/usage-battery"
+  "repository": "https://github.com/jevawin/usage-battery",
+  "userConfig": {
+    "contextMeasure": {
+      "type": "string",
+      "title": "Context measured against",
+      "description": "full-window: the share of the model's whole context window (e.g. 1M). auto-compact: the share of the point where the chat auto-compacts, so 100% is when compaction fires.",
+      "default": "full-window",
+      "options": [
+        "full-window",
+        "auto-compact"
+      ]
+    }
+  }
 }
